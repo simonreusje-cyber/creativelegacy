@@ -1,8 +1,8 @@
 
 /*
  * NeverEnding Legacy - Infinite Land
- * Magix compatibility: Human + Elf
- * Version 1.0
+ * Magix compatible
+ * Version 1.1
  *
  * Load AFTER MagixUtils.js and magix.js.
  */
@@ -16,163 +16,135 @@
 
     var LAND_AMOUNT = 1000000000000;
 
-    function installInfiniteLand() {
+    G.AddData({
+        name: 'Infinite Land',
+        author: 'Custom',
+        desc: 'Provides effectively unlimited land for construction.',
+        engineVersion: 1,
+        manifest: 0,
 
-        if (!G.infiniteLand) G.infiniteLand = {};
+        func: function () {
 
-        if (typeof G.infiniteLand.enabled !== 'boolean') {
-            G.infiniteLand.enabled = true;
-        }
+            if (!G.infiniteLand) G.infiniteLand = {};
 
-        function enabled() {
-            return G.infiniteLand.enabled !== false;
-        }
+            if (typeof G.infiniteLand.enabled !== 'boolean') {
+                G.infiniteLand.enabled = true;
+            }
 
-        function isLand(what) {
-            return what === 'land' ||
-                (what && what.name === 'land');
-        }
+            function enabled() {
+                return G.infiniteLand.enabled !== false;
+            }
 
-        function patchFunction(name, makeWrapper) {
-            var original = G[name];
+            function isLand(what) {
+                return what === 'land' ||
+                    (what && what.name === 'land');
+            }
 
-            if (typeof original !== 'function') {
-                console.warn('[Infinite Land] Missing G.' + name);
+            function patchFunction(name, makeWrapper) {
+                var original = G[name];
+
+                if (typeof original !== 'function') {
+                    console.warn('[Infinite Land] Missing G.' + name);
+                    return;
+                }
+
+                if (original.__infiniteLandPatched) return;
+
+                var replacement = makeWrapper(original);
+                replacement.__infiniteLandPatched = true;
+                replacement.__infiniteLandOriginal = original;
+
+                G[name] = replacement;
+            }
+
+            var land = G.getRes('land');
+
+            if (!land) {
+                console.error('[Infinite Land] Land resource not found.');
                 return;
             }
 
-            if (original.__infiniteLandPatched) return;
+            // Override the normal land calculation.
+            if (!land.__infiniteLandTickPatched) {
 
-            var replacement = makeWrapper(original);
+                land.__infiniteLandOriginalTick = land.tick;
 
-            replacement.__infiniteLandPatched = true;
-            replacement.__infiniteLandOriginal = original;
-
-            G[name] = replacement;
-        }
-
-        // Get the actual land resource.
-        var land = G.getRes('land');
-
-        if (!land) {
-            console.error('[Infinite Land] Land resource not found.');
-            return;
-        }
-
-        // Store and replace the original land calculation.
-        if (!land.__infiniteLandTickPatched) {
-
-            land.__infiniteLandOriginalTick = land.tick;
-
-            land.tick = function (me) {
-
-                if (!enabled()) {
-                    if (typeof land.__infiniteLandOriginalTick === 'function') {
+                land.tick = function (me) {
+                    if (enabled()) {
+                        me.amount = LAND_AMOUNT;
+                    } else if (
+                        typeof land.__infiniteLandOriginalTick === 'function'
+                    ) {
                         return land.__infiniteLandOriginalTick.apply(
                             this, arguments
                         );
                     }
-                    return;
-                }
+                };
 
-                // Infinite available building space.
-                me.amount = LAND_AMOUNT;
-            };
+                land.__infiniteLandTickPatched = true;
+            }
 
-            land.__infiniteLandTickPatched = true;
-        }
+            // Apply immediately.
+            if (enabled()) {
+                land.amount = LAND_AMOUNT;
+            }
 
-        // Apply immediately.
-        if (enabled()) {
-            land.amount = LAND_AMOUNT;
-        }
-
-        // Prevent land from being lost.
-        patchFunction('lose', function (original) {
-            return function (what) {
-
-                if (enabled() && isLand(what)) {
-                    return 0;
-                }
-
-                return original.apply(this, arguments);
-            };
-        });
-
-        // Prevent negative land gains.
-        patchFunction('gain', function (original) {
-            return function (what, amount) {
-
-                if (
-                    enabled() &&
-                    isLand(what) &&
-                    typeof amount === 'number' &&
-                    amount < 0
-                ) {
-                    return 0;
-                }
-
-                return original.apply(this, arguments);
-            };
-        });
-
-        // Remove land from purchase costs, without affecting
-        // the other resources required by the purchase.
-        patchFunction('doCost', function (original) {
-            return function (costs) {
-
-                if (
-                    !enabled() ||
-                    !costs ||
-                    typeof costs !== 'object' ||
-                    typeof costs.land !== 'number' ||
-                    costs.land <= 0
-                ) {
+            // Prevent land from being lost.
+            patchFunction('lose', function (original) {
+                return function (what) {
+                    if (enabled() && isLand(what)) return 0;
                     return original.apply(this, arguments);
-                }
+                };
+            });
 
-                var adjustedCosts = {};
-
-                for (var key in costs) {
+            // Prevent negative land gains.
+            patchFunction('gain', function (original) {
+                return function (what, amount) {
                     if (
-                        Object.prototype.hasOwnProperty.call(costs, key) &&
-                        key !== 'land'
+                        enabled() &&
+                        isLand(what) &&
+                        typeof amount === 'number' &&
+                        amount < 0
+                    ) return 0;
+
+                    return original.apply(this, arguments);
+                };
+            });
+
+            // Remove land from purchase costs only.
+            patchFunction('doCost', function (original) {
+                return function (costs) {
+
+                    if (
+                        !enabled() ||
+                        !costs ||
+                        typeof costs !== 'object' ||
+                        typeof costs.land !== 'number' ||
+                        costs.land <= 0
                     ) {
-                        adjustedCosts[key] = costs[key];
+                        return original.apply(this, arguments);
                     }
-                }
 
-                var args = Array.prototype.slice.call(arguments);
-                args[0] = adjustedCosts;
+                    var adjustedCosts = {};
 
-                return original.apply(this, args);
-            };
-        });
+                    for (var key in costs) {
+                        if (
+                            Object.prototype.hasOwnProperty.call(costs, key) &&
+                            key !== 'land'
+                        ) {
+                            adjustedCosts[key] = costs[key];
+                        }
+                    }
 
-        console.log(
-            '[Infinite Land] Enabled! Land: ' + LAND_AMOUNT
-        );
-    }
+                    var args = Array.prototype.slice.call(arguments);
+                    args[0] = adjustedCosts;
 
-    // Human civilization.
-    G.AddData({
-        name: 'Infinite Land (Human)',
-        author: 'Custom',
-        desc: 'Provides effectively unlimited land.',
-        engineVersion: 1,
-        manifest: 0,
-        requires: ['Default dataset*'],
-        func: installInfiniteLand
-    });
+                    return original.apply(this, args);
+                };
+            });
 
-    // Elf civilization.
-    G.AddData({
-        name: 'Infinite Land (Elves)',
-        author: 'Custom',
-        desc: 'Provides effectively unlimited land.',
-        engineVersion: 1,
-        manifest: 0,
-        func: installInfiniteLand
+            console.log('[Infinite Land] Successfully enabled!');
+        }
     });
 
     console.log('[Infinite Land] Mod registered!');
