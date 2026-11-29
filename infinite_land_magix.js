@@ -1,19 +1,18 @@
 
 /*
  * NeverEnding Legacy - Infinite Land
- * Magix compatibility
- * Version 1.2
+ * Version 1.4
+ * Dependency: MagixUtils only.
  */
 
 G.AddData({
     name: 'Infinite Land',
     author: 'Custom',
-    desc: 'Provides effectively unlimited building land.',
+    desc: 'Provides unlimited land for construction.',
     engineVersion: 1,
     manifest: 0,
 
-    // Only requires the Magix Human dataset.
-    requires: ['Default dataset*'],
+    requires: ['MagixUtils'],
 
     func: function () {
 
@@ -21,30 +20,21 @@ G.AddData({
         var land = G.getRes('land');
 
         if (!land) {
-            console.error('[Infinite Land] Land resource not found!');
+            console.error('[Infinite Land] Land not found!');
             return;
         }
 
-        // Prevent duplicate installation.
-        if (land.__infiniteLandInstalled) {
-            land.amount = LAND_AMOUNT;
-            return;
-        }
-
-        // Preserve the original function.
-        land.__infiniteLandOriginalTick = land.tick;
-
-        // Override the normal territory-based calculation.
+        // Replace the normal territory-based land calculation.
         land.tick = function (me) {
             me.amount = LAND_AMOUNT;
         };
 
-        land.__infiniteLandInstalled = true;
-
-        // Apply immediately.
+        // Set land immediately.
         land.amount = LAND_AMOUNT;
 
         console.log('[Infinite Land] Successfully installed!');
-        console.log('[Infinite Land] Available land: ' + LAND_AMOUNT);
+        console.log('[Infinite Land] Land: ' + LAND_AMOUNT);
     }
 });
+
+console.log('[Infinite Land] Registered!');
