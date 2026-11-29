@@ -172,7 +172,6 @@
         desc: 'Provides effectively unlimited land.',
         engineVersion: 1,
         manifest: 0,
-        requires: ['Elves*'],
         func: installInfiniteLand
     });
 
