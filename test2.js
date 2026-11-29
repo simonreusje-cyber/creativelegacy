@@ -1,81 +1,105 @@
 
 /*
- * NeverEnding Legacy - Creative Mode
- * Compatible with the Magix mod structure.
- *
- * Add this file AFTER MagixUtils.js and magix.js in the Use Mods list.
+ * NeverEnding Legacy - Creative Mode for Magix
+ * Load AFTER MagixUtils.js and magix.js.
  */
 
-G.AddData({
-    name: 'Creative Mode',
-    author: 'Custom',
-    desc: 'Creative mode: resource costs are free and resources cannot be spent or reduced.',
-    engineVersion: 1,
-    manifest: 0,
-    func: function () {
-        // Enabled by default. You can turn it off from the browser console with:
-        // G.creativeMode.enabled = false;
+(function () {
+    'use strict';
+
+    if (typeof G === 'undefined' || typeof G.AddData !== 'function') {
+        throw new Error('[Creative Mode] Game data loader unavailable. Check mod order.');
+    }
+
+    function installCreativeMode() {
         if (!G.creativeMode) G.creativeMode = {};
+
         if (typeof G.creativeMode.enabled !== 'boolean') {
             G.creativeMode.enabled = true;
         }
 
-        function isCreativeModeEnabled() {
-            return !G.creativeMode || G.creativeMode.enabled !== false;
+        function enabled() {
+            return G.creativeMode.enabled !== false;
         }
 
-        // Wrap each engine function only once. This avoids stacking wrappers
-        // if the game reloads its data or starts another run.
-        function patchMethod(methodName, makeWrapper) {
-            var original = G[methodName];
+        function patch(name, makeWrapper) {
+            var original = G[name];
 
             if (typeof original !== 'function') {
-                console.warn('[Creative Mode] Could not find G.' + methodName + '().');
+                console.warn('[Creative Mode] G.' + name + ' unavailable.');
                 return;
             }
 
-            if (original.__creativeModeWrapper) return;
+            if (original.__creativeModePatched) return;
 
-            var wrapper = makeWrapper(original);
-            wrapper.__creativeModeWrapper = true;
-            wrapper.__creativeModeOriginal = original;
-            G[methodName] = wrapper;
+            var wrapped = makeWrapper(original);
+            wrapped.__creativeModePatched = true;
+            wrapped.__creativeModeOriginal = original;
+
+            G[name] = wrapped;
         }
 
-        // Let every purchase/build/research cost check pass.
-        patchMethod('testCost', function (original) {
+        // Allow all purchases and construction.
+        patch('testCost', function (original) {
             return function () {
-                if (isCreativeModeEnabled()) return true;
+                if (enabled()) return true;
                 return original.apply(this, arguments);
             };
         });
 
-        // Do not deduct costs when the game completes an action.
-        patchMethod('doCost', function (original) {
+        // Prevent resource costs.
+        patch('doCost', function (original) {
             return function () {
-                if (isCreativeModeEnabled()) return 0;
+                if (enabled()) return 0;
                 return original.apply(this, arguments);
             };
         });
 
-        // Block resource reductions made through the normal loss function.
-        patchMethod('lose', function (original) {
+        // Prevent resource losses.
+        patch('lose', function (original) {
             return function () {
-                if (isCreativeModeEnabled()) return 0;
+                if (enabled()) return 0;
                 return original.apply(this, arguments);
             };
         });
 
-        // Magix also uses negative G.gain(...) calls to reduce resources.
-        patchMethod('gain', function (original) {
+        // Prevent negative resource gains.
+        patch('gain', function (original) {
             return function (what, amount) {
-                if (isCreativeModeEnabled() && typeof amount === 'number' && amount < 0) {
+                if (enabled() &&
+                    typeof amount === 'number' &&
+                    amount < 0) {
                     return 0;
                 }
+
                 return original.apply(this, arguments);
             };
         });
 
-        console.log('[Creative Mode] Loaded successfully. Resource spending is disabled.');
+        console.log('[Creative Mode] Installed successfully!');
     }
-});
+
+    // Human civilization.
+    G.AddData({
+        name: 'Creative Mode (Human)',
+        author: 'Custom',
+        desc: 'Unlimited resources for the Human civilization.',
+        engineVersion: 1,
+        manifest: 0,
+        requires: ['Default dataset*'],
+        func: installCreativeMode
+    });
+
+    // Elf civilization.
+    G.AddData({
+        name: 'Creative Mode (Elf)',
+        author: 'Custom',
+        desc: 'Unlimited resources for the Elf civilization.',
+        engineVersion: 1,
+        manifest: 0,
+        requires: ['Elves*'],
+        func: installCreativeMode
+    });
+
+    console.log('[Creative Mode] Mod script registered!');
+}());
