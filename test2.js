@@ -1,74 +1,87 @@
-
 /*
  * NeverEnding Legacy - Creative Mode for Magix
- * Load AFTER MagixUtils.js and magix.js.
+ * Based on the single-registration G.AddData pattern used by Magix sub-mods.
+ * Add this as a separate mod AFTER MagixUtils.js and magix.js.
  */
 
-(function () {
-    'use strict';
+G.AddData({
+    name: 'Creative Mode',
+    author: 'Custom',
+    desc: 'Unlimited resources: purchases are free and resource losses are prevented.',
+    engineVersion: 1,
+    manifest: 0,
 
-    if (typeof G === 'undefined' || typeof G.AddData !== 'function') {
-        throw new Error('[Creative Mode] Game data loader unavailable. Check mod order.');
-    }
+    func: function () {
 
-    function installCreativeMode() {
+        // Public toggle. Enabled by default.
         if (!G.creativeMode) G.creativeMode = {};
 
         if (typeof G.creativeMode.enabled !== 'boolean') {
             G.creativeMode.enabled = true;
         }
 
-        function enabled() {
+        function creativeModeEnabled() {
             return G.creativeMode.enabled !== false;
         }
 
+        // Prevent this mod from wrapping the same function more than once.
         function patch(name, makeWrapper) {
             var original = G[name];
 
             if (typeof original !== 'function') {
-                console.warn('[Creative Mode] G.' + name + ' unavailable.');
+                console.warn('[Creative Mode] G.' + name + ' was not found.');
                 return;
             }
 
             if (original.__creativeModePatched) return;
 
-            var wrapped = makeWrapper(original);
-            wrapped.__creativeModePatched = true;
-            wrapped.__creativeModeOriginal = original;
+            var replacement = makeWrapper(original);
+            replacement.__creativeModePatched = true;
+            replacement.__creativeModeOriginal = original;
 
-            G[name] = wrapped;
+            G[name] = replacement;
         }
 
-        // Allow all purchases and construction.
+        // All resource-cost checks succeed.
         patch('testCost', function (original) {
             return function () {
-                if (enabled()) return true;
+                if (creativeModeEnabled()) return true;
                 return original.apply(this, arguments);
             };
         });
 
-        // Prevent resource costs.
+        // Do not deduct costs after an action has passed its cost check.
         patch('doCost', function (original) {
             return function () {
-                if (enabled()) return 0;
+                if (creativeModeEnabled()) return true;
                 return original.apply(this, arguments);
             };
         });
 
-        // Prevent resource losses.
+        // Keep resources unchanged, but report the requested amount
+        // as successfully handled.
         patch('lose', function (original) {
-            return function () {
-                if (enabled()) return 0;
+            return function (what, amount) {
+                if (
+                    creativeModeEnabled() &&
+                    typeof amount === 'number' &&
+                    amount > 0
+                ) {
+                    return amount;
+                }
+
                 return original.apply(this, arguments);
             };
         });
 
-        // Prevent negative resource gains.
+        // Magix sometimes removes resources using a negative G.gain call.
         patch('gain', function (original) {
             return function (what, amount) {
-                if (enabled() &&
+                if (
+                    creativeModeEnabled() &&
                     typeof amount === 'number' &&
-                    amount < 0) {
+                    amount < 0
+                ) {
                     return 0;
                 }
 
@@ -76,30 +89,6 @@
             };
         });
 
-        console.log('[Creative Mode] Installed successfully!');
+        console.log('[Creative Mode] Loaded and enabled.');
     }
-
-    // Human civilization.
-    G.AddData({
-        name: 'Creative Mode (Human)',
-        author: 'Custom',
-        desc: 'Unlimited resources for the Human civilization.',
-        engineVersion: 1,
-        manifest: 0,
-        requires: ['Default dataset*'],
-        func: installCreativeMode
-    });
-
-    // Elf civilization.
-    G.AddData({
-        name: 'Creative Mode (Elf)',
-        author: 'Custom',
-        desc: 'Unlimited resources for the Elf civilization.',
-        engineVersion: 1,
-        manifest: 0,
-        requires: ['Elves*'],
-        func: installCreativeMode
-    });
-
-    console.log('[Creative Mode] Mod script registered!');
-}());
+});
